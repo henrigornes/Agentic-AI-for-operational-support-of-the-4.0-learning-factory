@@ -89,15 +89,10 @@ with st.sidebar:
     
     # Zone pour tester des prompts système prédéfinis
     st.subheader("Scénarios de Test / Prompts")
-    prompt_mode = st.radio("Mode d'interaction :",["Libre (Chat direct)", "Simulateur d'Agent Diagnostique", "Simulateur d'Agent Actions Correctives"])
+    prompt_mode = st.radio("Mode d'interaction :",["Libre (Chat direct)"])
     
-    if prompt_mode == "Simulateur d'Agent Diagnostique":
-        system_prompt = "Tu es l'Agent Diagnostique de l'usine-école 4.0. Tu analyses les pannes à partir des données capteurs."
-        st.info("Mode Agent actif : Le LLM adoptera une posture de diagnostic technique.")
-    elif prompt_mode == "Simulateur d'Agent Actions Correctives":
-        system_prompt = "Tu es l'Agent Actions Correctives. Tu proposes des procédures Lean et tu cites tes sources."
-        st.info("Mode Agent actif : Le LLM fournira des plans d'action sourcés.")
-    else:
+
+    if prompt_mode == "Libre (Chat direct)":
         system_prompt = "Tu es l'assistant général de l'usine-école 4.0."
         st.info("Mode Chat standard.")
 
@@ -105,7 +100,7 @@ with st.sidebar:
         st.session_state.messages = []
         st.rerun()
 active_conv = st.session_state.conversations[st.session_state.active_conversation_id]
-st.caption(f"Conversation active : {active_conv['title']} (ID: {st.session_state.active_conversation_id})")
+
 
 
 for message in active_conv["messages"]:
