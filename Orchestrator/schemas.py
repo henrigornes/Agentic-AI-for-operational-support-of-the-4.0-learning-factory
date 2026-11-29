@@ -41,3 +41,14 @@ class ChatResponse(BaseModel):
     reponse: str
     suivi: SuiviResponse | None = None
     trace: list[str] = []
+
+class NluResult(BaseModel):
+    intention: Intention
+    poste_id: str | None = Field(
+        default=None,
+        description="Identifiant normalisé au format P01, P02... ou null si aucun poste n'est mentionné.",
+    )
+    reformulation: str = Field(
+        description="Résumé technique très court de la demande (10 mots maximum)."
+    )
+

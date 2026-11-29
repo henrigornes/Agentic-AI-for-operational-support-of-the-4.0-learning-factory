@@ -7,14 +7,17 @@ from langgraph.graph import END, START, StateGraph
 
 from agents_stub import get_etat_poste
 from schemas import Intention
+from nlu import analyze_intent
 
 POSTE_RE = re.compile(r"\bP(?:OSTE)?[\s_-]?(\d{1,2})\b", re.IGNORECASE)
 MOTS_DIAG = ("diagnostic", "cause", "panne", "pourquoi")
 MOTS_SUIVI = ("état", "etat", "kpi", "statut", "bilan", "suivi", "trs")
 
 
+
 class OrchState(TypedDict, total=False):
     message: str
+    model_name: str
     intention: str
     poste_id: str | None
     suivi: dict | None
@@ -23,19 +26,13 @@ class OrchState(TypedDict, total=False):
 
 
 def classify(state: OrchState) -> dict:
-    """NLU déterministe. Évolution : appel Ollama + sortie JSON contrainte par un schéma Pydantic."""
-    msg = state["message"]
-    m = POSTE_RE.search(msg)
-    poste_id = f"P{int(m.group(1)):02d}" if m else None
-    low = msg.lower()
-    if any(k in low for k in MOTS_DIAG):
-        intention = Intention.DIAGNOSTIC
-    elif poste_id or any(k in low for k in MOTS_SUIVI):
-        intention = Intention.SUIVI
-    else:
-        intention = Intention.HORS_PERIMETRE
-    return {"intention": intention.value, "poste_id": poste_id, "trace": [f"classify:{intention.value}"]}
-
+    model_name = state.get("model_name", "qwen3:1.7b")
+    nlu_res, trace_tag = analyze_intent(state["message"], model_name=model_name)
+    return {
+        "intention": nlu_res.intention.value,
+        "poste_id": nlu_res.poste_id,
+        "trace": [trace_tag],
+    }
 
 def route(state: OrchState) -> str:
     if state["intention"] == Intention.SUIVI.value and state.get("poste_id"):
