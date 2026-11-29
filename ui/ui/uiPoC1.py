@@ -83,7 +83,7 @@ with st.sidebar:
     st.header("Paramètres du PoC")
     
     # Choix du modèle local
-    selected_model = st.selectbox("Modèle Ollama (Open Weights)", ["llama3.2:3b"], index=0)
+    selected_model = st.selectbox("Modèle Ollama (Open Weights)", ["llama3.2:3b", "qwen3:1.7b"], index=0)
     
     st.divider()
     
