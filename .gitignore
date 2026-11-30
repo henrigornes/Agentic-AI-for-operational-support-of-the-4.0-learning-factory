@@ -1,6 +1,7 @@
 # Ignore tous les dossiers venv peu importe leur emplacement
 **/venv/
 venv/
+guide_de_d_marrage_session_dev_pje_17.md
 # Artefacts et profils
 .app_profile/
 dist/

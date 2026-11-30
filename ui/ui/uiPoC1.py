@@ -33,7 +33,7 @@ st.set_page_config(
 # ==========================================
 # 2. MODULE CONNEXION LLM (Isole pour modularite)
 # ==========================================
-ORCHESTRATOR_URL = "http://127.0.0.1:8000/chat"
+ORCHESTRATOR_URL = "http://127.0.0.1:8001/chat"
 
 def query_orchestrator(prompt: str, thread_id: str) -> dict:
     """Appelle l'API REST de l'Orchestrateur LangGraph."""
