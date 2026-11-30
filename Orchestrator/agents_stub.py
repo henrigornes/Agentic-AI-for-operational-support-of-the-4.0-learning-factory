@@ -1,6 +1,5 @@
-from schemas import AlerteSeuil, EtatPoste, ReponseSuivi
+﻿from schemas import AlerteSeuil, EtatPoste, ReponseSuivi
 
-# 1. Règles métier factorisées au niveau de chaque FAMILLE
 _REGLES_FAMILLES = {
     "EMBOUTISSAGE": {
         "label": "Presses hydrauliques d'emboutissage",
@@ -21,7 +20,6 @@ _REGLES_FAMILLES = {
     },
 }
 
-# 2. Instances des postes (demain remplacé par l'appel TULIP / Shizen)
 _USINE_DB = {
     "P01": {
         "nom": "Presse hydraulique d'emboutissage #1",
@@ -51,7 +49,6 @@ _USINE_DB = {
 
 
 def get_catalogue_decouverte() -> dict:
-    """Expose la structure Familles + Postes au NLU pour la découverte automatique."""
     return {
         "familles": {
             fam: {"label": cfg["label"], "alias": cfg["alias"]}
@@ -89,7 +86,6 @@ def node_call_suivi(state: dict) -> dict:
     poste_ids = nlu.get("poste_ids", ["ALL"])
     famille = nlu.get("famille")
 
-    # Résolution des cibles : ALL -> Famille -> Liste d'IDs
     if poste_ids == ["ALL"] and not famille:
         cibles = list(_USINE_DB.keys())
         cible_label = f"Atelier complet ({len(cibles)} postes)"
@@ -129,4 +125,7 @@ def node_call_suivi(state: dict) -> dict:
         postes_inconnus=inconnus,
         synthese_globale=synthese,
     )
-    return {"donnees_suivi": reponse.model_dump()}
+    return {
+        "donnees_suivi": reponse.model_dump(),
+        "trace": list(state.get("trace", [])) + [f"agent:suivi({','.join(cibles)})"],
+    }

@@ -1,5 +1,4 @@
-"""Graphe d'orchestration LangGraph (hiérarchie Famille -> Postes)."""
-from typing import Any, TypedDict
+﻿from typing import Any, TypedDict
 from langgraph.graph import END, START, StateGraph
 from agents_stub import get_catalogue_decouverte, node_call_suivi
 from nlu import node_nlu

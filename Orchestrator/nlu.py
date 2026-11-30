@@ -1,4 +1,4 @@
-import json
+﻿import json
 import os
 import re
 import urllib.request
@@ -20,18 +20,11 @@ Réponds UNIQUEMENT en JSON valide :
 
 
 def resoudre_cibles(texte: str) -> tuple[list[str], str | None]:
-    """
-    Retourne (poste_ids, famille) selon 3 niveaux de granularité :
-    1. Postes explicites (ex: 'P03', 'poste 1 et 4')
-    2. Famille de machines (ex: 'presse hydraulique d'emboutissage')
-    3. Vue globale (['ALL'], None)
-    """
     texte_norm = texte.lower()
     catalogue = get_catalogue_decouverte()
     postes = catalogue["postes"]
     familles = catalogue["familles"]
 
-    # Niveau 1 : Détection d'identifiants explicites (P01, P1, poste 1, P99...)
     matches_ids = []
     for match in re.finditer(r"\b(?:poste\s*|p)0*(\d+)\b", texte_norm):
         pid = f"P{int(match.group(1)):02d}"
@@ -41,7 +34,6 @@ def resoudre_cibles(texte: str) -> tuple[list[str], str | None]:
     if matches_ids:
         return matches_ids, None
 
-    # Niveau 2 : Détection d'une famille de machines
     for fam_code, fam_info in familles.items():
         mots_cles = [fam_code.lower(), fam_info["label"].lower()] + [
             a.lower() for a in fam_info["alias"]
@@ -50,12 +42,10 @@ def resoudre_cibles(texte: str) -> tuple[list[str], str | None]:
             ids_famille = [pid for pid, p in postes.items() if p["famille"] == fam_code]
             return ids_famille, fam_code
 
-    # Niveau 3 : Aucun filtre précis -> vue globale de l'atelier
     return ["ALL"], None
 
 
 def _classifier_intention_llm(texte: str) -> str:
-    """Appelle qwen3:1.7b via Ollama pour classifier l'intention en JSON strict."""
     payload = {
         "model": OLLAMA_MODEL,
         "messages": [
@@ -75,12 +65,9 @@ def _classifier_intention_llm(texte: str) -> str:
     )
     with urllib.request.urlopen(req, timeout=30.0) as resp:
         data = json.loads(resp.read().decode("utf-8"))
-        content = data["message"]["content"]
-        parsed = json.loads(content)
+        parsed = json.loads(data["message"]["content"])
         intention = parsed.get("intention", "SUIVI")
-        if intention in ("SUIVI", "DIAGNOSTIC", "HORS_PERIMETRE"):
-            return intention
-        return "SUIVI"
+        return intention if intention in ("SUIVI", "DIAGNOSTIC", "HORS_PERIMETRE") else "SUIVI"
 
 
 def _fallback_intention(texte: str) -> str:
@@ -96,10 +83,8 @@ def node_nlu(state: dict) -> dict:
     user_message = state.get("message", "") or state.get("input", "")
     trace = list(state.get("trace", []))
 
-    # 1. Extraction déterministe des cibles (Postes / Famille / ALL)
     poste_ids, famille = resoudre_cibles(user_message)
 
-    # 2. Classification de l'intention via Ollama (avec fallback instantané)
     try:
         intention = _classifier_intention_llm(user_message)
         confiance = 0.95

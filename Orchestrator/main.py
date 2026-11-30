@@ -1,8 +1,5 @@
-"""Orchestrateur seul : API REST JSON (port 8000). Agents simulés, pas de BDD."""
-from uuid import uuid4
-
+﻿from uuid import uuid4
 from fastapi import FastAPI
-
 from graph import orchestrator_graph as graph
 from schemas import ChatRequest, ChatResponse
 
