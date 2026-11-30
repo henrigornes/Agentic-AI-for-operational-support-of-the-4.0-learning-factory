@@ -1,6 +1,5 @@
 import uuid
 import streamlit as st
-import ollama
 import urllib.request
 import urllib.error
 import json

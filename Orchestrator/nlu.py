@@ -16,6 +16,13 @@ Règles strictes pour poste_id :
 - Si aucun poste n'est identifiable dans la phrase, renvoie null.
 """
 
+def _normalize_poste_id(raw: str | None) -> str | None:
+    """Force systématiquement le format P01, P02... même si le LLM renvoie 'P2' ou 'poste 2'."""
+    if not raw:
+        return None
+    m = re.search(r"(\d{1,2})", raw)
+    return f"P{int(m.group(1)):02d}" if m else raw.strip().upper()
+
 
 def _fallback_regex(message: str) -> tuple[NluResult, str]:
     """Repli déterministe si Ollama est indisponible ou trop lent."""
@@ -53,11 +60,9 @@ def analyze_intent(message: str, model_name: str = "qwen3:1.7b") -> tuple[NluRes
             options={"temperature": 0.0, "num_predict": 100},
             think=False,  # Désactive le raisonnement interne sur Qwen3 pour garder < 2s sur CPU
         )
-        result = NluResult.model_validate_json(response["message"]["content"])
 
-        # Si le LLM a mis null mais que la regex a trouvé un poste explicite, on le récupère
-        if not result.poste_id and poste_regex:
-            result.poste_id = poste_regex
+        result = NluResult.model_validate_json(response["message"]["content"])
+        result.poste_id = _normalize_poste_id(result.poste_id) or poste_regex
 
         return result, f"nlu:llm({result.intention.value})"
 
