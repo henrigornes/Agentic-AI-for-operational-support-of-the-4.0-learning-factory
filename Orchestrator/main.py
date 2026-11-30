@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from fastapi import FastAPI
 
-from graph import graph
+from graph import orchestrator_graph as graph
 from schemas import ChatRequest, ChatResponse
 
 app = FastAPI(title="Orchestrateur (PoC)")
@@ -21,6 +21,6 @@ async def chat(req: ChatRequest) -> ChatResponse:
         intention=out["intention"],
         poste_id=out.get("poste_id"),
         reponse=out["reponse"],
-        suivi=out.get("suivi"),
-        trace=out["trace"],
+        donnees_suivi=out.get("donnees_suivi"),
+        trace=out.get("trace", []),
     )

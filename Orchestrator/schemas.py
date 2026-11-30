@@ -1,54 +1,57 @@
-"""Contrats JSON (Pydantic) : UI <-> Orchestrateur, et Orchestrateur <-> Agent Suivi."""
-from datetime import datetime
+"""Contrats JSON centraux (Pydantic) de l'Orchestrateur PJE 17."""
 from enum import Enum
-from typing import Literal
-
 from pydantic import BaseModel, Field
 
 
 class Intention(str, Enum):
     SUIVI = "SUIVI"
-    DIAGNOSTIC = "DIAGNOSTIC"          # stub : agent non branché
+    DIAGNOSTIC = "DIAGNOSTIC"
     HORS_PERIMETRE = "HORS_PERIMETRE"
 
-
-# ---- Contrat Orchestrateur <-> Agent Suivi ----
-class Ecart(BaseModel):
-    kpi: str
-    valeur: float
-    seuil: float
-    sens: Literal["min", "max"]
-
-
-class SuiviResponse(BaseModel):
-    poste_id: str
-    horodatage: datetime
-    kpis: dict[str, float]
-    ecarts: list[Ecart]
-    alerte: bool
-
-
-# ---- Contrat UI <-> Orchestrateur ----
-class ChatRequest(BaseModel):
-    thread_id: str | None = None
-    message: str = Field(min_length=1)
-
-
-class ChatResponse(BaseModel):
-    thread_id: str
-    intention: Intention
-    poste_id: str | None = None
-    reponse: str
-    suivi: SuiviResponse | None = None
-    trace: list[str] = []
 
 class NluResult(BaseModel):
     intention: Intention
     poste_id: str | None = Field(
         default=None,
-        description="Identifiant normalisé au format P01, P02... ou null si aucun poste n'est mentionné.",
+        description="Identifiant normalisé sur 2 chiffres (ex: P01, P02), 'ALL' pour toute la ligne/usine, ou null si absent.",
     )
     reformulation: str = Field(
-        description="Résumé technique très court de la demande (10 mots maximum)."
+        default="",
+        description="Reformulation courte de la demande technique.",
     )
 
+
+class MesureKPI(BaseModel):
+    code: str
+    valeur: float
+    unite: str = ""
+    seuil_min: float | None = None
+    seuil_max: float | None = None
+    en_alerte: bool = False
+
+
+class EtatPoste(BaseModel):
+    poste_id: str
+    nom: str = ""
+    statut_global: str  # "OK" | "ALERTE"
+    mesures: list[MesureKPI] = Field(default_factory=list)
+
+
+class ReponseSuivi(BaseModel):
+    use_case: str = "SUIVI"
+    source: str = "STUB"  # Deviendra "TULIP" / "SHIZEN" lors du branchement BDD
+    postes: list[EtatPoste] = Field(default_factory=list)
+
+
+class ChatRequest(BaseModel):
+    thread_id: str = "default"
+    message: str
+
+
+class ChatResponse(BaseModel):
+    thread_id: str
+    intention: Intention
+    poste_id: str | None
+    reponse: str
+    donnees_suivi: ReponseSuivi | None = None
+    trace: list[str]
