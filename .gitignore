@@ -1,7 +1,6 @@
 # Ignore tous les dossiers venv peu importe leur emplacement
 **/venv/
 venv/
-
 # Artefacts et profils
 .app_profile/
 dist/

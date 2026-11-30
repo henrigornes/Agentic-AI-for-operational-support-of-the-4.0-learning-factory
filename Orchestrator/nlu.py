@@ -1,105 +1,122 @@
-"""Module de filtrage NLU : s'adapte dynamiquement au catalogue des postes."""
+import json
+import os
 import re
-import ollama
-from agents_stub import get_catalogue_postes
-from schemas import Intention, NluResult
+import urllib.request
+from agents_stub import get_catalogue_decouverte
+from schemas import NluResult
 
-POSTE_RE = re.compile(r"\bP(?:OSTE)?[\s_-]?(\d{1,2})\b", re.IGNORECASE)
-ALL_KEYWORDS = ("tous les postes", "toute la ligne", "toute l'usine", "chaque poste", "global", "ensemble des postes")
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434/api/chat")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:1.7b")
 
+SYSTEM_PROMPT = """Tu es le module NLU d'un assistant industriel (usine-école 4.0).
+Classe l'intention de l'opérateur parmi exactement ces 3 valeurs :
+- "SUIVI" : demande de KPIs, TRS, état des machines, alertes, cadence, pression, rebuts, statut d'un poste ou d'une famille.
+- "DIAGNOSTIC" : demande d'explication d'une panne, cause d'un arrêt, aide au dépannage, procédure de résolution.
+- "HORS_PERIMETRE" : sujet sans rapport avec l'atelier ou la production.
 
-def _normalize_poste_id(raw: str | None) -> str | None:
-    if not raw:
-        return None
-    clean = raw.strip().upper()
-    if clean == "ALL":
-        return "ALL"
-    m = re.search(r"(\d{1,2})", clean)
-    return f"P{int(m.group(1)):02d}" if m else clean
-
-
-def _detect_poste_deterministe(message: str, catalogue: dict[str, dict]) -> str | None:
-    """Détecte 'ALL', un ID explicite ('P2', 'poste 1') ou un alias métier du catalogue."""
-    low = message.lower()
-    if any(k in low for k in ALL_KEYWORDS):
-        return "ALL"
-
-    m = POSTE_RE.search(message)
-    if m:
-        return f"P{int(m.group(1)):02d}"
-
-    # Recherche par alias métier triés du plus long au plus court
-    alias_pairs = []
-    for pid, meta in catalogue.items():
-        for alias in meta.get("alias", []):
-            alias_pairs.append((alias.lower(), pid))
-    alias_pairs.sort(key=lambda x: len(x[0]), reverse=True)
-
-    for alias, pid in alias_pairs:
-        if alias in low:
-            return pid
-    return None
+Réponds UNIQUEMENT en JSON valide :
+{"intention": "SUIVI" | "DIAGNOSTIC" | "HORS_PERIMETRE"}
+"""
 
 
-def _build_system_prompt(catalogue: dict[str, dict]) -> str:
-    lignes_postes = [
-        f"- {pid} ({meta['nom']}) : alias = {', '.join(meta.get('alias', []))}"
-        for pid, meta in catalogue.items()
-    ]
-    catalogue_str = "\n".join(lignes_postes)
+def resoudre_cibles(texte: str) -> tuple[list[str], str | None]:
+    """
+    Retourne (poste_ids, famille) selon 3 niveaux de granularité :
+    1. Postes explicites (ex: 'P03', 'poste 1 et 4')
+    2. Famille de machines (ex: 'presse hydraulique d'emboutissage')
+    3. Vue globale (['ALL'], None)
+    """
+    texte_norm = texte.lower()
+    catalogue = get_catalogue_decouverte()
+    postes = catalogue["postes"]
+    familles = catalogue["familles"]
 
-    return f"""Tu es le module de routage NLU d'une usine-école 4.0.
-Classe la demande dans exactement une intention :
-- SUIVI : demande de KPIs, TRS, temps de cycle, taux de rebut, statut ou état d'un ou plusieurs postes.
-- DIAGNOSTIC : signalement de panne, arrêt machine, anomalie, dérive, bruit anormal ou recherche de cause racine.
-- HORS_PERIMETRE : question générale sans rapport avec la production.
+    # Niveau 1 : Détection d'identifiants explicites (P01, P1, poste 1, P99...)
+    matches_ids = []
+    for match in re.finditer(r"\b(?:poste\s*|p)0*(\d+)\b", texte_norm):
+        pid = f"P{int(match.group(1)):02d}"
+        if pid not in matches_ids:
+            matches_ids.append(pid)
 
-Postes enregistrés dans l'usine :
-{catalogue_str}
+    if matches_ids:
+        return matches_ids, None
 
-Règles strictes pour poste_id :
-- Renvoie l'ID exact sur 2 chiffres (ex: "P01", "P02") si un poste ou un de ses alias est visé.
-- Renvoie "ALL" si l'utilisateur demande l'état global de la ligne, de l'usine ou de tous les postes.
-- Renvoie null si aucun poste n'est identifiable."""
+    # Niveau 2 : Détection d'une famille de machines
+    for fam_code, fam_info in familles.items():
+        mots_cles = [fam_code.lower(), fam_info["label"].lower()] + [
+            a.lower() for a in fam_info["alias"]
+        ]
+        if any(mot in texte_norm for mot in mots_cles):
+            ids_famille = [pid for pid, p in postes.items() if p["famille"] == fam_code]
+            return ids_famille, fam_code
+
+    # Niveau 3 : Aucun filtre précis -> vue globale de l'atelier
+    return ["ALL"], None
 
 
-def _fallback_regex(message: str, catalogue: dict[str, dict]) -> tuple[NluResult, str]:
-    poste_id = _detect_poste_deterministe(message, catalogue)
-    low = message.lower()
+def _classifier_intention_llm(texte: str) -> str:
+    """Appelle qwen3:1.7b via Ollama pour classifier l'intention en JSON strict."""
+    payload = {
+        "model": OLLAMA_MODEL,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": texte},
+        ],
+        "format": "json",
+        "think": False,
+        "stream": False,
+        "options": {"temperature": 0.0, "num_predict": 40},
+    }
+    req = urllib.request.Request(
+        OLLAMA_URL,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30.0) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+        content = data["message"]["content"]
+        parsed = json.loads(content)
+        intention = parsed.get("intention", "SUIVI")
+        if intention in ("SUIVI", "DIAGNOSTIC", "HORS_PERIMETRE"):
+            return intention
+        return "SUIVI"
 
-    if any(k in low for k in ("diagnostic", "cause", "panne", "bloqué", "bloque", "arrêt", "anomalie", "pourquoi")):
-        intention = Intention.DIAGNOSTIC
-    elif poste_id or any(k in low for k in ("état", "etat", "kpi", "statut", "bilan", "suivi", "trs")):
-        intention = Intention.SUIVI
-    else:
-        intention = Intention.HORS_PERIMETRE
 
-    return (
-        NluResult(intention=intention, poste_id=poste_id, reformulation=message[:60]),
-        "nlu:fallback_regex",
+def _fallback_intention(texte: str) -> str:
+    t = texte.lower()
+    if any(m in t for m in ["panne", "arrêt", "arret", "bloque", "pourquoi", "diagnostic", "défaut", "defaut", "cause"]):
+        return "DIAGNOSTIC"
+    if any(m in t for m in ["kpi", "trs", "état", "etat", "statut", "pression", "cycle", "rebut", "poste", "presse", "sertissage", "usine", "atelier", "alerte"]):
+        return "SUIVI"
+    return "HORS_PERIMETRE"
+
+
+def node_nlu(state: dict) -> dict:
+    user_message = state.get("message", "") or state.get("input", "")
+    trace = list(state.get("trace", []))
+
+    # 1. Extraction déterministe des cibles (Postes / Famille / ALL)
+    poste_ids, famille = resoudre_cibles(user_message)
+
+    # 2. Classification de l'intention via Ollama (avec fallback instantané)
+    try:
+        intention = _classifier_intention_llm(user_message)
+        confiance = 0.95
+        trace.append(f"nlu:llm_ok({intention})")
+    except Exception as e:
+        intention = _fallback_intention(user_message)
+        confiance = 0.65
+        trace.append(f"nlu:fallback({type(e).__name__}->{intention})")
+
+    nlu_result = NluResult(
+        intention=intention,
+        poste_ids=poste_ids,
+        famille=famille,
+        confiance=confiance,
     )
 
-
-def analyze_intent(message: str, model_name: str = "qwen3:1.7b") -> tuple[NluResult, str]:
-    catalogue = get_catalogue_postes()
-    poste_det = _detect_poste_deterministe(message, catalogue)
-
-    try:
-        response = ollama.chat(
-            model=model_name,
-            messages=[
-                {"role": "system", "content": _build_system_prompt(catalogue)},
-                {"role": "user", "content": message},
-            ],
-            format=NluResult.model_json_schema(),
-            options={"temperature": 0.0, "num_predict": 100},
-            think=False,
-        )
-        result = NluResult.model_validate_json(response["message"]["content"])
-        result.poste_id = _normalize_poste_id(result.poste_id) or poste_det
-
-        return result, f"nlu:llm({result.intention.value})"
-
-    except Exception as exc:
-        fallback_res, _ = _fallback_regex(message, catalogue)
-        return fallback_res, f"nlu:fallback({type(exc).__name__})"
+    return {
+        "nlu": nlu_result.model_dump(),
+        "trace": trace,
+    }

@@ -16,10 +16,12 @@ async def chat(req: ChatRequest) -> ChatResponse:
         {"message": req.message, "trace": []},
         config={"configurable": {"thread_id": thread_id}},
     )
+    nlu = out.get("nlu", {})
     return ChatResponse(
         thread_id=thread_id,
-        intention=out["intention"],
-        poste_id=out.get("poste_id"),
+        intention=nlu.get("intention"),
+        poste_ids=nlu.get("poste_ids", []),
+        famille=nlu.get("famille"),
         reponse=out["reponse"],
         donnees_suivi=out.get("donnees_suivi"),
         trace=out.get("trace", []),

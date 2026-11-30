@@ -1,57 +1,48 @@
-"""Contrats JSON centraux (Pydantic) de l'Orchestrateur PJE 17."""
-from enum import Enum
+from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 
-class Intention(str, Enum):
-    SUIVI = "SUIVI"
-    DIAGNOSTIC = "DIAGNOSTIC"
-    HORS_PERIMETRE = "HORS_PERIMETRE"
-
-
 class NluResult(BaseModel):
-    intention: Intention
-    poste_id: str | None = Field(
-        default=None,
-        description="Identifiant normalisé sur 2 chiffres (ex: P01, P02), 'ALL' pour toute la ligne/usine, ou null si absent.",
-    )
-    reformulation: str = Field(
-        default="",
-        description="Reformulation courte de la demande technique.",
-    )
+    intention: Literal["SUIVI", "DIAGNOSTIC", "HORS_PERIMETRE"]
+    poste_ids: list[str] = Field(default_factory=lambda: ["ALL"])
+    famille: str | None = None
+    confiance: float = 1.0
 
 
-class MesureKPI(BaseModel):
-    code: str
+class AlerteSeuil(BaseModel):
+    kpi: str
     valeur: float
-    unite: str = ""
-    seuil_min: float | None = None
-    seuil_max: float | None = None
-    en_alerte: bool = False
+    seuil: float
+    condition: str
+    gravite: Literal["WARNING", "CRITICAL"] = "WARNING"
 
 
 class EtatPoste(BaseModel):
     poste_id: str
-    nom: str = ""
-    statut_global: str  # "OK" | "ALERTE"
-    mesures: list[MesureKPI] = Field(default_factory=list)
+    nom: str
+    famille: str
+    statut: Literal["EN_MARCHE", "ARRET", "ALERTE", "MAINTENANCE"]
+    kpis: dict[str, Any]
+    alertes: list[AlerteSeuil] = Field(default_factory=list)
 
 
 class ReponseSuivi(BaseModel):
-    use_case: str = "SUIVI"
-    source: str = "STUB"  # Deviendra "TULIP" / "SHIZEN" lors du branchement BDD
-    postes: list[EtatPoste] = Field(default_factory=list)
+    cible_label: str
+    postes: list[EtatPoste]
+    postes_inconnus: list[str] = Field(default_factory=list)
+    synthese_globale: str
 
 
 class ChatRequest(BaseModel):
-    thread_id: str = "default"
     message: str
+    thread_id: str | None = None
 
 
 class ChatResponse(BaseModel):
     thread_id: str
-    intention: Intention
-    poste_id: str | None
+    intention: str | None = None
+    poste_ids: list[str] = Field(default_factory=list)
+    famille: str | None = None
     reponse: str
     donnees_suivi: ReponseSuivi | None = None
-    trace: list[str]
+    trace: list[str] = Field(default_factory=list)

@@ -143,7 +143,8 @@ if user_input := st.chat_input("Posez votre question sur l'état d'un poste ou u
                 with st.expander("Trace Orchestrateur (NLU & Routage)"):
                     st.json({
                         "intention": result.get("intention"),
-                        "poste_id": result.get("poste_id"),
+                        "famille": result.get("famille"),
+                        "poste_ids": result.get("poste_ids"),
                         "trace": result.get("trace"),
                     })
 
