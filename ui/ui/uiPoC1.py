@@ -1,6 +1,10 @@
 import uuid
 import streamlit as st
 import ollama
+import urllib.request
+import urllib.error
+import json
+
 
 # ==========================================
 # 0. DEFINITION DES IDENTIFIANTS UNIQUE PAR CONVERSATION
@@ -30,22 +34,31 @@ st.set_page_config(
 # ==========================================
 # 2. MODULE CONNEXION LLM (Isole pour modularite)
 # ==========================================
-def query_local_llm(prompt, model_name, system_prompt):
-    """
-    Envoie le prompt au LLM local via Ollama.
-    Cette fonction est conçue pour être remplacée plus tard par l'appel à l'Orchestrateur LangGraph.
-    """
-    try:
-        messages = []
-        if system_prompt:
-            messages.append({"role": "system", "content": system_prompt})
-        
-        messages.append({"role": "user", "content": prompt})
+ORCHESTRATOR_URL = "http://127.0.0.1:8000/chat"
 
-        response = ollama.chat(model=model_name,messages=messages) #Modèle et prompt pour Ollama
-        return response['message']['content']
+def query_orchestrator(prompt: str, thread_id: str) -> dict:
+    """Appelle l'API REST de l'Orchestrateur LangGraph."""
+    payload = json.dumps({"thread_id": thread_id, "message": prompt}).encode("utf-8")
+    req = urllib.request.Request(
+        ORCHESTRATOR_URL,
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.URLError:
+        return {
+            "reponse": "Impossible de joindre l'Orchestrateur sur le port 8000. Vérifie qu'uvicorn tourne.",
+            "trace": ["error:connection_refused"],
+        }
     except Exception as e:
-        return f"Erreur de communication avec Ollama : {e}. Assure-toi que le service tourne en local."
+        return {
+            "reponse": f"Erreur Orchestrateur : {e}",
+            "trace": [f"error:{type(e).__name__}"],
+        }
+
 # ==========================================
 # 3. INTERFACE UTILISATEUR (UI) - STREAMLIT
 # ==========================================
@@ -117,14 +130,22 @@ if user_input := st.chat_input("Posez votre question sur l'état d'un poste ou u
         
         active_conv["title"] = user_input[:30] + ("..." if len(user_input) > 30 else "")
     ###avancer 
-    with st.chat_message("user"):
-        st.markdown(user_input)
     with st.chat_message("assistant"):
         with st.spinner("L'orchestrateur analyse votre demande..."):
-            bot_response = query_local_llm(
-                prompt=user_input, 
-                model_name=selected_model, 
-                system_prompt=system_prompt
+            result = query_orchestrator(
+                prompt=user_input,
+                thread_id=st.session_state.active_conversation_id,
             )
+            bot_response = result["reponse"]
             st.markdown(bot_response)
+
+            # Affiche la trace de routage pour vérifier le NLU en direct
+            if result.get("trace"):
+                with st.expander("Trace Orchestrateur (NLU & Routage)"):
+                    st.json({
+                        "intention": result.get("intention"),
+                        "poste_id": result.get("poste_id"),
+                        "trace": result.get("trace"),
+                    })
+
     active_conv["messages"].append({"role": "assistant", "content": bot_response})
